@@ -20,7 +20,7 @@ budget, letting the agent edit it directly.
 from __future__ import annotations
 
 import argparse
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -67,12 +67,7 @@ def _image_summary(art: dict[str, Any]) -> str:
     if meta.get("peak_vram_mb"):
         bits.append(f"{meta['peak_vram_mb']} MiB peak")
     bits.append(f"{art.get('elapsed_s', 0)}s")
-    return (
-        f"Saved: {art['path']}\n"
-        + " · ".join(bits)
-        + "\nRead the file to view it."
-        + _warnings_block(art)
-    )
+    return f"Saved: {art['path']}\n" + " · ".join(bits) + "\nRead the file to view it." + _warnings_block(art)
 
 
 def build_server():
@@ -93,26 +88,36 @@ def build_server():
     def generate_image(
         prompt: str,
         platform: str = "default",
-        width: Optional[int] = None,
-        height: Optional[int] = None,
+        width: int | None = None,
+        height: int | None = None,
         steps: int = 4,
-        seed: Optional[int] = None,
-        path: Optional[str] = None,
+        seed: int | None = None,
+        path: str | None = None,
         enhance: bool = False,
-        style: Optional[str] = None,
+        style: str | None = None,
+        n: int = 1,
     ) -> str:
         """Generate an image locally with FLUX.2-klein-4B and return its file path.
 
         Takes roughly 10-15s. `platform` picks preset dimensions (youtube, reels,
         instagram, ...). Set `enhance` to expand the prompt with a local LLM first.
+        `n`>1 renders best-of-n seed variants plus a contact sheet to pick from
+        (opt-in: it multiplies latency, so the default stays 1).
         """
         art = _call(
             "POST",
             "/v1/image",
             {
-                "prompt": prompt, "platform": platform, "width": width,
-                "height": height, "steps": steps, "seed": seed, "path": path,
-                "enhance": enhance, "style": style,
+                "prompt": prompt,
+                "platform": platform,
+                "width": width,
+                "height": height,
+                "steps": steps,
+                "seed": seed,
+                "path": path,
+                "enhance": enhance,
+                "style": style,
+                "n": n,
             },
         )
         return _image_summary(art)
@@ -121,23 +126,31 @@ def build_server():
     def edit_image(
         prompt: str,
         image_paths: list[str],
-        width: Optional[int] = None,
-        height: Optional[int] = None,
+        width: int | None = None,
+        height: int | None = None,
         steps: int = 4,
-        seed: Optional[int] = None,
-        path: Optional[str] = None,
+        seed: int | None = None,
+        path: str | None = None,
+        n: int = 1,
     ) -> str:
         """Edit or recombine existing images with a text instruction.
 
         FLUX.2 supports multi-reference editing: pass several paths to blend or
-        transfer style between them.
+        transfer style between them. Output size defaults to the first
+        reference's aspect ratio. `n`>1 renders best-of-n variants (opt-in).
         """
         art = _call(
             "POST",
             "/v1/image/edit",
             {
-                "prompt": prompt, "image_paths": image_paths, "width": width,
-                "height": height, "steps": steps, "seed": seed, "path": path,
+                "prompt": prompt,
+                "image_paths": image_paths,
+                "width": width,
+                "height": height,
+                "steps": steps,
+                "seed": seed,
+                "path": path,
+                "n": n,
             },
         )
         return _image_summary(art)
@@ -147,11 +160,11 @@ def build_server():
         prompt: str,
         svg_kind: str = "icon",
         mode: str = "author",
-        size: Optional[int] = None,
+        size: int | None = None,
         colors: int = 12,
-        path: Optional[str] = None,
+        path: str | None = None,
         max_repairs: int = 2,
-        model: Optional[str] = None,
+        model: str | None = None,
     ) -> str:
         """Generate an SVG locally and return its source plus a PNG preview path.
 
@@ -164,8 +177,13 @@ def build_server():
             "POST",
             "/v1/svg",
             {
-                "prompt": prompt, "svg_kind": svg_kind, "mode": mode, "size": size,
-                "colors": colors, "path": path, "max_repairs": max_repairs,
+                "prompt": prompt,
+                "svg_kind": svg_kind,
+                "mode": mode,
+                "size": size,
+                "colors": colors,
+                "path": path,
+                "max_repairs": max_repairs,
                 "model": model,
             },
         )
@@ -175,8 +193,7 @@ def build_server():
             f"Preview: {art.get('preview_path')}\n"
             f"{meta.get('mode')} · {meta.get('path_count', '?')} paths · "
             f"{meta.get('bytes', 0)} bytes · valid={meta.get('valid')} · "
-            f"repairs={meta.get('repairs', 0)} · {art.get('elapsed_s', 0)}s"
-            + _warnings_block(art)
+            f"repairs={meta.get('repairs', 0)} · {art.get('elapsed_s', 0)}s" + _warnings_block(art)
         )
         source = art.get("text")
         if source and len(source) <= INLINE_SVG_BUDGET:
@@ -186,15 +203,14 @@ def build_server():
         return f"{head}\n\nRead the preview PNG to view it."
 
     @mcp.tool(meta=SVG_META)
-    def edit_svg(svg: str, instruction: str, path: Optional[str] = None) -> str:
+    def edit_svg(svg: str, instruction: str, path: str | None = None) -> str:
         """Modify an existing SVG. `svg` is a path to an .svg file or literal source."""
         art = _call("POST", "/v1/svg/edit", {"svg": svg, "instruction": instruction, "path": path})
         meta = art.get("meta") or {}
         head = (
             f"SVG:     {art['path']}\n"
             f"Preview: {art.get('preview_path')}\n"
-            f"valid={meta.get('valid')} · {art.get('elapsed_s', 0)}s"
-            + _warnings_block(art)
+            f"valid={meta.get('valid')} · {art.get('elapsed_s', 0)}s" + _warnings_block(art)
         )
         source = art.get("text")
         if source and len(source) <= INLINE_SVG_BUDGET:
@@ -202,7 +218,7 @@ def build_server():
         return head
 
     @mcp.tool()
-    def enhance_prompt(prompt: str, style: Optional[str] = None) -> str:
+    def enhance_prompt(prompt: str, style: str | None = None) -> str:
         """Expand a short idea into a detailed image prompt using a local LLM.
 
         style: flux2 (default, prose -- correct for FLUX.2), flux, sdxl, midjourney.
@@ -214,12 +230,12 @@ def build_server():
     def generate_video(
         prompt: str,
         preset: str = "short-480p",
-        num_frames: Optional[int] = None,
-        steps: Optional[int] = None,
-        seed: Optional[int] = None,
-        fps: Optional[int] = None,
-        negative_prompt: Optional[str] = None,
-        path: Optional[str] = None,
+        num_frames: int | None = None,
+        steps: int | None = None,
+        seed: int | None = None,
+        fps: int | None = None,
+        negative_prompt: str | None = None,
+        path: str | None = None,
     ) -> str:
         """Generate a short video locally with Wan2.1-T2V-1.3B. Returns a job id.
 
@@ -228,9 +244,14 @@ def build_server():
         tiny-480p (fastest), long-480p (~3s), square-480p, portrait.
         """
         payload = {
-            "prompt": prompt, "preset": preset, "num_frames": num_frames,
-            "steps": steps, "seed": seed, "fps": fps,
-            "negative_prompt": negative_prompt, "path": path,
+            "prompt": prompt,
+            "preset": preset,
+            "num_frames": num_frames,
+            "steps": steps,
+            "seed": seed,
+            "fps": fps,
+            "negative_prompt": negative_prompt,
+            "path": path,
         }
         payload = {k: v for k, v in payload.items() if v is not None}
         job = _call("POST", "/v1/video", payload)
@@ -255,19 +276,15 @@ def build_server():
                 f"{art.get('width')}x{art.get('height')} · {meta.get('num_frames')} frames · "
                 f"{meta.get('fps')} fps · {meta.get('duration_s')}s · "
                 f"{meta.get('peak_vram_mb')} MiB peak\n"
-                f"Read the contact sheet to see what was generated."
-                + _warnings_block(art)
+                f"Read the contact sheet to see what was generated." + _warnings_block(art)
             )
         if status in ("error", "cancelled"):
             return f"{status}: {j.get('error')}"
         pct = round((j.get("progress") or 0) * 100)
-        return (
-            f"{status} · {pct}% · {j.get('progress_msg') or ''} · "
-            f"{j.get('elapsed_s') or 0}s elapsed"
-        )
+        return f"{status} · {pct}% · {j.get('progress_msg') or ''} · {j.get('elapsed_s') or 0}s elapsed"
 
     @mcp.tool()
-    def list_jobs(status: Optional[str] = None, limit: int = 10) -> str:
+    def list_jobs(status: str | None = None, limit: int = 10) -> str:
         """List recent jobs, newest first."""
         jobs = _call("GET", f"/jobs?limit={limit}" + (f"&status={status}" if status else ""))
         if not jobs:
@@ -289,10 +306,7 @@ def build_server():
         """List platform dimension presets and SVG kinds."""
         caps = _call("GET", "/capabilities")
         lines = ["Platforms:"]
-        lines += [
-            f"  {n}: {c['width']}x{c['height']} ({c['aspect']})"
-            for n, c in caps["platforms"].items()
-        ]
+        lines += [f"  {n}: {c['width']}x{c['height']} ({c['aspect']})" for n, c in caps["platforms"].items()]
         lines.append("SVG kinds:")
         lines += [f"  {n}: {c['size']}px -- {c['hint']}" for n, c in caps["svg_presets"].items()]
         lines.append("SVG modes: " + ", ".join(caps["svg_modes"]))

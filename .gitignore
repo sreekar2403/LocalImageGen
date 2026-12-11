@@ -220,9 +220,10 @@ __marimo__/
 images/
 
 
-AGENTS.md
 opencode.json
 # LocalGen generated artifacts
 bench_results/
+eval_results/
+.hive-worktrees/
 *.raster.png
 mem/

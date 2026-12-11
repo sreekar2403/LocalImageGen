@@ -96,9 +96,12 @@ def main() -> None:
     print(f"[run] mode={args.mode} size={w}x{h} steps={args.steps} runs={args.runs}\n")
 
     result: dict = {
-        "mode": args.mode, "size": f"{w}x{h}", "steps": args.steps,
+        "mode": args.mode,
+        "size": f"{w}x{h}",
+        "steps": args.steps,
         "gpu": torch.cuda.get_device_name(0),
-        "vram_total_mb": round(total), "vram_free_before_mb": round(free0),
+        "vram_total_mb": round(total),
+        "vram_free_before_mb": round(free0),
     }
 
     try:
@@ -109,8 +112,7 @@ def main() -> None:
         (outdir / f"{args.mode}.json").write_text(json.dumps(result, indent=2))
         return
 
-    result.update(quantization=label, load_s=round(load_s, 1), notes=notes,
-                  peak_after_load_mb=round(peak_mb()))
+    result.update(quantization=label, load_s=round(load_s, 1), notes=notes, peak_after_load_mb=round(peak_mb()))
     print(f"[load] {load_s:.1f}s  quantization={label}  {'; '.join(notes)}")
     print(f"[load] torch peak {peak_mb():.0f} MiB, free now {vram()[0]:.0f} MiB\n")
 
@@ -120,7 +122,8 @@ def main() -> None:
         t0 = time.perf_counter()
         img = pipe(
             prompt="a lighthouse on a cliff at dusk, long exposure, moody sea",
-            height=h, width=w,
+            height=h,
+            width=w,
             num_inference_steps=args.steps,
             generator=torch.Generator(device="cuda").manual_seed(42 + i),
         ).images[0]
@@ -131,8 +134,7 @@ def main() -> None:
         tag = "first/cold" if i == 0 else "warm"
         print(f"[gen {i}] {dt:6.1f}s  peak {p:5.0f} MiB  reserved {r:5.0f} MiB  free {f:5.0f} MiB  ({tag})")
         result.setdefault("runs", []).append(
-            {"i": i, "seconds": round(dt, 1), "peak_mb": round(p),
-             "reserved_mb": round(r), "free_after_mb": round(f)}
+            {"i": i, "seconds": round(dt, 1), "peak_mb": round(p), "reserved_mb": round(r), "free_after_mb": round(f)}
         )
 
     warm = times[1:] or times
@@ -144,7 +146,8 @@ def main() -> None:
     print(f"[saved] {outdir / (args.mode + '.json')}")
 
     del pipe
-    gc.collect(); torch.cuda.empty_cache()
+    gc.collect()
+    torch.cuda.empty_cache()
 
 
 if __name__ == "__main__":

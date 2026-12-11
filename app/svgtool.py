@@ -16,9 +16,19 @@ XLINK_NS = "http://www.w3.org/1999/xlink"
 
 # Elements that can execute, fetch, or embed foreign content.
 BANNED_TAGS = {
-    "script", "foreignobject", "iframe", "embed", "object",
-    "audio", "video", "handler", "set", "animate", "animatetransform",
-    "animatemotion", "use",
+    "script",
+    "foreignobject",
+    "iframe",
+    "embed",
+    "object",
+    "audio",
+    "video",
+    "handler",
+    "set",
+    "animate",
+    "animatetransform",
+    "animatemotion",
+    "use",
 }
 
 # href values we allow: internal refs and inline data-image payloads only.

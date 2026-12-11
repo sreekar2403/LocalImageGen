@@ -1,0 +1,25 @@
+# LocalGen project tooling config.
+#
+# Runtime dependencies stay canonical in requirements.txt: the torch cu126
+# wheel needs a non-PyPI index, and requirements.lock.txt holds the exact
+# frozen environment (note: the working venv currently has diffusers
+# 0.41.dev0; requirements.txt pins 0.39.0 -- reconcile before any fresh
+# install). This file only carries lint/format/test configuration.
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "B"]
+ignore = ["E501"]  # formatter wraps code; long prose/docstring lines are tolerated
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*" = ["E402"]  # workflow scripts adjust sys.path/imports late on purpose
+"app/main.py" = ["B008"]  # FastAPI File(...) in a parameter default is the idiomatic dependency declaration
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

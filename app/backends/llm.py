@@ -49,31 +49,6 @@ def _lms_binary() -> str | None:
     return candidate if os.path.isfile(candidate) else None
 
 
-def lmstudio_loaded_mb() -> float:
-    """Rough VRAM held by LM Studio, via `lms ps`. 0.0 when nothing is loaded."""
-    binary = _lms_binary()
-    if not binary:
-        return 0.0
-    try:
-        out = subprocess.run(
-            [binary, "ps"], capture_output=True, text=True, timeout=15
-        ).stdout
-    except Exception:  # noqa: BLE001
-        return 0.0
-    total = 0.0
-    for line in out.splitlines():
-        if " GB" in line:
-            for token in line.split():
-                try:
-                    idx = line.split().index(token)
-                    if line.split()[idx + 1].startswith("GB"):
-                        total += float(token) * 1024
-                        break
-                except (ValueError, IndexError):
-                    continue
-    return total
-
-
 def release_gpu(timeout: float = 30.0) -> bool:
     """Free VRAM held by the local LLM runtime. Returns True if it acted."""
     if LLM_PROVIDER != "lmstudio":
@@ -82,15 +57,15 @@ def release_gpu(timeout: float = 30.0) -> bool:
     if not binary:
         return False
     try:
-        subprocess.run(
-            [binary, "unload", "--all"], capture_output=True, text=True, timeout=timeout
-        )
+        subprocess.run([binary, "unload", "--all"], capture_output=True, text=True, timeout=timeout)
         return True
     except Exception:  # noqa: BLE001 - best effort, never block generation
         return False
 
 
-def _lmstudio_chat(system: str, user: str, model: str, temperature: float, num_predict: int | None):
+def _lmstudio_chat(
+    system: str, user: str, model: str, temperature: float, num_predict: int | None, think: bool | None = None
+):
     payload: dict[str, object] = {
         "model": model,
         "messages": [
@@ -103,11 +78,13 @@ def _lmstudio_chat(system: str, user: str, model: str, temperature: float, num_p
     }
     if num_predict:
         payload["max_tokens"] = num_predict
+    if think is not None:
+        # Hybrid reasoning models (qwen3.5): False skips the thinking phase.
+        # Only sent when requested -- provider defaults stay untouched.
+        payload["chat_template_kwargs"] = {"enable_thinking": think}
 
     try:
-        resp = httpx.post(
-            f"{LMSTUDIO_URL}/v1/chat/completions", json=payload, timeout=900.0
-        )
+        resp = httpx.post(f"{LMSTUDIO_URL}/v1/chat/completions", json=payload, timeout=900.0)
     except Exception as exc:  # noqa: BLE001
         raise LLMError(
             f"LM Studio unreachable at {LMSTUDIO_URL}: {type(exc).__name__}: {exc}. "
@@ -131,12 +108,17 @@ def _lmstudio_chat(system: str, user: str, model: str, temperature: float, num_p
     return content
 
 
-def _ollama_chat(system: str, user: str, model: str, temperature: float, num_predict: int | None):
+def _ollama_chat(
+    system: str, user: str, model: str, temperature: float, num_predict: int | None, think: bool | None = None
+):
     import ollama
 
     options: dict[str, object] = {"num_gpu": OLLAMA_NUM_GPU, "temperature": temperature}
     if num_predict:
         options["num_predict"] = num_predict
+    extra: dict[str, object] = {}
+    if think is not None:
+        extra["think"] = think
     try:
         resp = ollama.chat(
             model=model,
@@ -146,16 +128,13 @@ def _ollama_chat(system: str, user: str, model: str, temperature: float, num_pre
             ],
             options=options,
             keep_alive=OLLAMA_KEEP_ALIVE,
+            **extra,
         )
     except Exception as exc:  # noqa: BLE001
         raise LLMError(f"Ollama call failed for {model!r}: {type(exc).__name__}: {exc}") from exc
 
     message = getattr(resp, "message", None)
-    content = (
-        getattr(message, "content", "")
-        if message is not None
-        else (resp.get("message") or {}).get("content", "")
-    )
+    content = getattr(message, "content", "") if message is not None else (resp.get("message") or {}).get("content", "")
     if not content.strip():
         raise LLMError(f"Ollama returned an empty response for {model!r}")
     return content
@@ -168,16 +147,22 @@ def chat(
     temperature: float = 0.7,
     num_predict: int | None = None,
     provider: str | None = None,
+    think: bool | None = None,
 ) -> tuple[str, float]:
-    """Return (content, elapsed_seconds)."""
+    """Return (content, elapsed_seconds).
+
+    `think=None` keeps the provider/model default (reasoning on for hybrid
+    models like qwen3.5). Pass False only where an A/B showed thinking-off
+    quality holds -- it is several times faster but is not free.
+    """
     provider = (provider or LLM_PROVIDER).lower()
     model = model or LLM_MODEL
 
     start = time.perf_counter()
     if provider == "lmstudio":
-        content = _lmstudio_chat(system, user, model, temperature, num_predict)
+        content = _lmstudio_chat(system, user, model, temperature, num_predict, think)
     elif provider == "ollama":
-        content = _ollama_chat(system, user, model, temperature, num_predict)
+        content = _ollama_chat(system, user, model, temperature, num_predict, think)
     else:
         raise LLMError(f"unknown LLM provider {provider!r}; use 'lmstudio' or 'ollama'")
     return content, time.perf_counter() - start

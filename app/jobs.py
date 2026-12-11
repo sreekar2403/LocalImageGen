@@ -17,7 +17,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from app.config import JOBS_DB
 
@@ -162,9 +163,7 @@ class JobStore:
 
     def is_cancelled(self, job_id: str) -> bool:
         with self._lock:
-            row = self._db.execute(
-                "SELECT cancel_requested FROM jobs WHERE id=?", (job_id,)
-            ).fetchone()
+            row = self._db.execute("SELECT cancel_requested FROM jobs WHERE id=?", (job_id,)).fetchone()
         return bool(row and row["cancel_requested"])
 
     @staticmethod

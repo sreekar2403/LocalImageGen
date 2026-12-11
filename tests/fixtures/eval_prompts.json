@@ -1,0 +1,89 @@
+{
+  "image": [
+    {
+      "id": "hero-deity",
+      "prompt": "Lord Shiva seated in serene meditation, eyes closed, holding a radiant golden lotus that pulses with warm divine light, Himalayan peaks and a mystical ancient temple behind him in soft mist, cinematic dramatic lighting, three-quarter view",
+      "platform": "default",
+      "seed": 42,
+      "notes": "Character fidelity + devotional poster look (from anim workflow)"
+    },
+    {
+      "id": "poster-text",
+      "prompt": "A cinematic YouTube video poster with a dramatic hero shot of a paper boat drifting down a rain gutter at dusk, bold title text \"PAPER BOATS\" at the top, vibrant gradient overlay",
+      "platform": "youtube",
+      "seed": 7,
+      "notes": "In-image text rendering"
+    },
+    {
+      "id": "product",
+      "prompt": "A minimal matte-black smart water bottle on a reflective stone surface, single softbox light from the left, clean studio product photography, shallow depth of field, neutral grey background",
+      "platform": "default",
+      "seed": 11,
+      "notes": "Product/still-life realism"
+    },
+    {
+      "id": "portrait",
+      "prompt": "Close-up portrait of an elderly watchmaker with silver hair and round glasses, examining a pocket watch under warm workshop lamplight, shallow depth of field, photorealistic skin texture",
+      "platform": "instagram-portrait",
+      "seed": 3,
+      "notes": "Hands/face anatomy"
+    },
+    {
+      "id": "landscape",
+      "prompt": "Aerial view slowly drifting over snow covered Himalayan mountains at golden sunrise, clouds flowing like a river between the peaks, long shadows, epic scale",
+      "platform": "youtube",
+      "seed": 5,
+      "notes": "Landscape composition (from anim workflow)"
+    },
+    {
+      "id": "still-life",
+      "prompt": "A brass oil lamp with a small flame beside marigold flowers and scattered rose petals on dark stone, moody chiaroscuro lighting, rich warm tones, macro detail",
+      "platform": "default",
+      "seed": 9,
+      "notes": "Macro detail, warm grade"
+    }
+  ],
+  "edit": [
+    {
+      "id": "edit-dusk",
+      "reference": "tests/fixtures/edit_ref.png",
+      "prompt": "Transform this bright daytime mountain lake scene into a dusky twilight scene: deep indigo sky, warm orange band at the horizon, calm reflective water, keep the same composition",
+      "seed": 21,
+      "notes": "Aspect preservation check (768x512 ref) + edit fidelity"
+    }
+  ],
+  "svg": [
+    {
+      "id": "svg-icon",
+      "prompt": "a minimal terminal window icon, rounded square, with a green blinking cursor",
+      "svg_kind": "icon",
+      "mode": "author",
+      "notes": "Author mode geometry (same prompt as bench.md comparison)"
+    },
+    {
+      "id": "svg-logo",
+      "prompt": "a golden lotus monogram logo on a transparent background",
+      "svg_kind": "logo",
+      "mode": "author",
+      "notes": "Author mode logo"
+    },
+    {
+      "id": "svg-fox",
+      "prompt": "a friendly fox mascot sticker, front facing",
+      "svg_kind": "illustration",
+      "mode": "trace",
+      "size": 768,
+      "colors": 10,
+      "notes": "Trace mode (same prompt as bench.md: 7.7s, 29 paths)"
+    }
+  ],
+  "video": [
+    {
+      "id": "vid-lotus",
+      "prompt": "A magnificent golden lotus flower slowly opening its petals on dark mirror-still water at night, petals unfurling gently, soft reflections rippling, cinematic slow motion",
+      "preset": "tiny-480p",
+      "seed": 13,
+      "notes": "Slow-motion bloom (from anim workflow); tiny preset keeps eval runs ~minutes"
+    }
+  ]
+}

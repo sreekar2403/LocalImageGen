@@ -72,8 +72,7 @@ def esc(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def text(x, y, s, size=52, fill=INK, weight=600, anchor="middle",
-         opacity=1.0, spacing=0.0) -> str:
+def text(x, y, s, size=52, fill=INK, weight=600, anchor="middle", opacity=1.0, spacing=0.0) -> str:
     if opacity <= 0.001:
         return ""
     return (
@@ -85,17 +84,14 @@ def text(x, y, s, size=52, fill=INK, weight=600, anchor="middle",
 
 def dash(length: float, frac: float) -> str:
     """Draw-on attributes for a stroke of known `length`."""
-    return (
-        f'stroke-dasharray="{length:.1f}" '
-        f'stroke-dashoffset="{length * (1 - clamp01(frac)):.1f}"'
-    )
+    return f'stroke-dasharray="{length:.1f}" stroke-dashoffset="{length * (1 - clamp01(frac)):.1f}"'
 
 
 def node(cx, cy, size=104, fill=DIM, stroke=CYAN, sw=3, opacity=1.0, r=22) -> str:
     if opacity <= 0.001:
         return ""
     return (
-        f'<rect x="{cx - size/2:.1f}" y="{cy - size/2:.1f}" width="{size}" height="{size}" '
+        f'<rect x="{cx - size / 2:.1f}" y="{cy - size / 2:.1f}" width="{size}" height="{size}" '
         f'rx="{r}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}" opacity="{opacity:.3f}"/>'
     )
 
@@ -104,13 +100,9 @@ def background() -> str:
     """Blueprint grid + vignette. Static, so it never competes with the motion."""
     lines = []
     for x in range(0, W + 1, 90):
-        lines.append(
-            f'<line x1="{x}" y1="0" x2="{x}" y2="{H}" stroke="{GRID}" stroke-width="1.5"/>'
-        )
+        lines.append(f'<line x1="{x}" y1="0" x2="{x}" y2="{H}" stroke="{GRID}" stroke-width="1.5"/>')
     for y in range(0, H + 1, 90):
-        lines.append(
-            f'<line x1="0" y1="{y}" x2="{W}" y2="{y}" stroke="{GRID}" stroke-width="1.5"/>'
-        )
+        lines.append(f'<line x1="0" y1="{y}" x2="{W}" y2="{y}" stroke="{GRID}" stroke-width="1.5"/>')
     return (
         f'<rect width="{W}" height="{H}" fill="{BG}"/>'
         f'<g opacity="0.55">{"".join(lines)}</g>'
@@ -139,10 +131,7 @@ def caption(lines, t: float, start=0.25, stagger=0.16) -> str:
     y = 1320
     for i, (s, size, fill) in enumerate(lines):
         p = ease_out(seg(t, start + i * stagger, start + i * stagger + 0.55))
-        out.append(
-            text(W / 2, y + (1 - p) * 34, s, size=size, fill=fill,
-                 weight=700 if size >= 62 else 500, opacity=p)
-        )
+        out.append(text(W / 2, y + (1 - p) * 34, s, size=size, fill=fill, weight=700 if size >= 62 else 500, opacity=p))
         y += size + 34
     return "".join(out)
 
@@ -164,11 +153,7 @@ def pipeline(progress: float, grey_from: float = 1.0, opacity=1.0) -> str:
     for i, x in enumerate(NODE_XS):
         appear = clamp01((progress * len(NODE_XS)) - i)
         greyed = x / W > grey_from
-        parts.append(
-            node(x, LINE_Y, size=96,
-                 stroke=MUTED if greyed else CYAN,
-                 opacity=ease_out(appear) * opacity)
-        )
+        parts.append(node(x, LINE_Y, size=96, stroke=MUTED if greyed else CYAN, opacity=ease_out(appear) * opacity))
     return "".join(parts)
 
 
@@ -178,20 +163,17 @@ def beat_hook(t: float, d: float) -> str:
     # An arrow launches, then leaves frame entirely -- the visual thesis.
     x = -160 + ease_in_out(seg(t, 0.9, 2.6)) * (W + 400)
     trail = "".join(
-        f'<line x1="{x - 120 - k*90:.0f}" y1="{LINE_Y}" x2="{x - 40 - k*90:.0f}" y2="{LINE_Y}" '
-        f'stroke="{CYAN}" stroke-width="{10 - k*2}" stroke-linecap="round" '
-        f'opacity="{0.5 - k*0.14:.2f}"/>'
+        f'<line x1="{x - 120 - k * 90:.0f}" y1="{LINE_Y}" x2="{x - 40 - k * 90:.0f}" y2="{LINE_Y}" '
+        f'stroke="{CYAN}" stroke-width="{10 - k * 2}" stroke-linecap="round" '
+        f'opacity="{0.5 - k * 0.14:.2f}"/>'
         for k in range(3)
     )
     return (
-        text(W / 2, 560, "YOUR SYSTEM", size=64, fill=MUTED, weight=700,
-             opacity=p, spacing=8)
-        + text(W / 2, 668, "RUNS BLIND.", size=104, fill=INK, weight=800,
-               opacity=ease_out(seg(t, 0.45, 1.4)))
+        text(W / 2, 560, "YOUR SYSTEM", size=64, fill=MUTED, weight=700, opacity=p, spacing=8)
+        + text(W / 2, 668, "RUNS BLIND.", size=104, fill=INK, weight=800, opacity=ease_out(seg(t, 0.45, 1.4)))
         + f'<g opacity="{ease_out(seg(t, 0.8, 1.3)):.3f}">{trail}'
         + f'<circle cx="{x:.0f}" cy="{LINE_Y}" r="20" fill="{CYAN}"/></g>'
-        + caption([("It ships output.", 54, MUTED),
-                   ("It never learns from it.", 54, INK)], t, start=2.0)
+        + caption([("It ships output.", 54, MUTED), ("It never learns from it.", 54, INK)], t, start=2.0)
     )
 
 
@@ -205,11 +187,18 @@ def beat_problem(t: float, d: float) -> str:
         chip("OPEN LOOP", ease_out(seg(t, 0.0, 0.6)))
         + pipeline(draw, grey_from=clamp01(travel * 1.15), opacity=1 - fade * 0.45)
         + f'<circle cx="{x:.0f}" cy="{LINE_Y}" r="18" fill="{AMBER}" '
-          f'opacity="{ease_out(seg(t, 1.1, 1.4)) * (1 - seg(t, 3.2, 3.9)):.3f}"/>'
-        + text(W / 2, 1080, "no return path", size=40, fill=ROSE, weight=600,
-               opacity=ease_out(seg(t, 3.5, 4.2)) * 0.9, spacing=4)
-        + caption([("Output leaves.", 58, INK),
-                   ("Nothing comes back.", 58, ROSE)], t, start=3.6)
+        f'opacity="{ease_out(seg(t, 1.1, 1.4)) * (1 - seg(t, 3.2, 3.9)):.3f}"/>'
+        + text(
+            W / 2,
+            1080,
+            "no return path",
+            size=40,
+            fill=ROSE,
+            weight=600,
+            opacity=ease_out(seg(t, 3.5, 4.2)) * 0.9,
+            spacing=4,
+        )
+        + caption([("Output leaves.", 58, INK), ("Nothing comes back.", 58, ROSE)], t, start=3.6)
     )
 
 
@@ -221,23 +210,29 @@ def beat_measure(t: float, d: float) -> str:
         rp = ((t - 1.0 - k * 0.55) % 1.9) / 1.9
         if t > 1.0 + k * 0.55 and 0 < rp < 1:
             rings.append(
-                f'<circle cx="{sx}" cy="{sy}" r="{28 + rp*150:.0f}" fill="none" '
-                f'stroke="{AMBER}" stroke-width="3" opacity="{(1-rp)*0.65:.3f}"/>'
+                f'<circle cx="{sx}" cy="{sy}" r="{28 + rp * 150:.0f}" fill="none" '
+                f'stroke="{AMBER}" stroke-width="3" opacity="{(1 - rp) * 0.65:.3f}"/>'
             )
     pulse = 1 + 0.14 * math.sin(t * 5.2)
     return (
         chip("01 / MEASURE", ease_out(seg(t, 0.0, 0.5)))
         + pipeline(1.0)
         + f'<g opacity="{ease_out(seg(t, 0.5, 1.1)):.3f}">'
-        + f'<line x1="{sx}" y1="{sy+30}" x2="{sx}" y2="{LINE_Y-50}" '
-          f'stroke="{AMBER}" stroke-width="4" stroke-dasharray="10 10"/>'
+        + f'<line x1="{sx}" y1="{sy + 30}" x2="{sx}" y2="{LINE_Y - 50}" '
+        f'stroke="{AMBER}" stroke-width="4" stroke-dasharray="10 10"/>'
         + "".join(rings)
-        + f'<circle cx="{sx}" cy="{sy}" r="{26*pulse:.1f}" fill="{AMBER}"/>'
+        + f'<circle cx="{sx}" cy="{sy}" r="{26 * pulse:.1f}" fill="{AMBER}"/>'
         + text(sx, sy - 68, "SENSOR", size=26, fill=AMBER, weight=700, spacing=4)
         + "</g>"
-        + caption([("Instrument the output.", 58, INK),
-                   ("What you can't see,", 46, MUTED),
-                   ("you can't correct.", 46, MUTED)], t, start=1.4)
+        + caption(
+            [
+                ("Instrument the output.", 58, INK),
+                ("What you can't see,", 46, MUTED),
+                ("you can't correct.", 46, MUTED),
+            ],
+            t,
+            start=1.4,
+        )
     )
 
 
@@ -256,16 +251,15 @@ def beat_feedback(t: float, d: float) -> str:
         + pipeline(1.0)
         + f'<circle cx="{sx}" cy="{sy}" r="26" fill="{AMBER}"/>'
         + f'<path d="{arc}" fill="none" stroke="{CYAN}" stroke-width="6" '
-          f'stroke-linecap="round" {dash(arc_len, draw)}/>'
+        f'stroke-linecap="round" {dash(arc_len, draw)}/>'
         + f'<g opacity="{ease_out(seg(t, 2.7, 3.2)):.3f}">'
         + f'<circle cx="{dx}" cy="{dy}" r="52" fill="{BG}" stroke="{CYAN}" stroke-width="5"/>'
-        + f'<line x1="{dx}" y1="{dy}" x2="{dx+math.cos(ang)*38:.1f}" '
-          f'y2="{dy+math.sin(ang)*38:.1f}" stroke="{ROSE}" stroke-width="6" '
-          f'stroke-linecap="round"/>'
+        + f'<line x1="{dx}" y1="{dy}" x2="{dx + math.cos(ang) * 38:.1f}" '
+        f'y2="{dy + math.sin(ang) * 38:.1f}" stroke="{ROSE}" stroke-width="6" '
+        f'stroke-linecap="round"/>'
         + text(dx, dy + 100, "INPUT", size=26, fill=CYAN, weight=700, spacing=4)
         + "</g>"
-        + caption([("Route the signal", 58, INK),
-                   ("back to the input.", 58, CYAN)], t, start=3.1)
+        + caption([("Route the signal", 58, INK), ("back to the input.", 58, CYAN)], t, start=3.1)
     )
 
 
@@ -279,8 +273,8 @@ def beat_tighten(t: float, d: float) -> str:
     err = 96 - k * 88
     cycle = 42 - k * 39
     bars = "".join(
-        f'<rect x="{cx - 150 + i*76:.0f}" y="{1090 - (err * (1 - i*0.12)):.0f}" width="34" '
-        f'rx="8" height="{max(6, err * (1 - i*0.12)):.0f}" fill="{ROSE}" opacity="0.8"/>'
+        f'<rect x="{cx - 150 + i * 76:.0f}" y="{1090 - (err * (1 - i * 0.12)):.0f}" width="34" '
+        f'rx="8" height="{max(6, err * (1 - i * 0.12)):.0f}" fill="{ROSE}" opacity="0.8"/>'
         for i in range(5)
     )
     return (
@@ -288,14 +282,13 @@ def beat_tighten(t: float, d: float) -> str:
         + f'<g opacity="{ease_out(seg(t, 0.2, 0.9)):.3f}">'
         + f'<circle cx="{cx}" cy="{cy}" r="{r:.1f}" fill="none" stroke="{DIM}" stroke-width="8"/>'
         + f'<circle cx="{cx}" cy="{cy}" r="{r:.1f}" fill="none" stroke="{CYAN}" stroke-width="8" '
-          f'stroke-linecap="round" stroke-dasharray="{circ*0.3:.0f} {circ:.0f}" '
-          f'transform="rotate({spin:.1f} {cx} {cy})"/>'
+        f'stroke-linecap="round" stroke-dasharray="{circ * 0.3:.0f} {circ:.0f}" '
+        f'transform="rotate({spin:.1f} {cx} {cy})"/>'
         + text(cx, cy + 16, f"{cycle:.0f}", size=110, fill=INK, weight=800)
         + text(cx, cy + 74, "MIN CYCLE", size=26, fill=MUTED, weight=700, spacing=4)
         + "</g>"
         + f'<g opacity="{ease_out(seg(t, 1.0, 1.6)):.3f}">{bars}</g>'
-        + caption([("Shorten the delay.", 58, INK),
-                   ("A slow loop is an open one.", 46, MUTED)], t, start=3.4)
+        + caption([("Shorten the delay.", 58, INK), ("A slow loop is an open one.", 46, MUTED)], t, start=3.4)
     )
 
 
@@ -305,19 +298,18 @@ def beat_payoff(t: float, d: float) -> str:
     a = ease_out(seg(t, 0.1, 1.0))
     glow = 0.55 + 0.45 * math.sin(t * 2.1)
     inner = "".join(
-        f'<circle cx="{cx + math.cos(math.radians(t*46 + i*120))*118:.1f}" '
-        f'cy="{cy + math.sin(math.radians(t*46 + i*120))*118:.1f}" r="46" fill="none" '
-        f'stroke="{AMBER}" stroke-width="4" opacity="{0.75*a:.3f}"/>'
+        f'<circle cx="{cx + math.cos(math.radians(t * 46 + i * 120)) * 118:.1f}" '
+        f'cy="{cy + math.sin(math.radians(t * 46 + i * 120)) * 118:.1f}" r="46" fill="none" '
+        f'stroke="{AMBER}" stroke-width="4" opacity="{0.75 * a:.3f}"/>'
         for i in range(3)
     )
     return (
         f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="{CYAN}" stroke-width="12" '
         f'stroke-linecap="round" opacity="{a:.3f}"/>'
         + f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="{CYAN}" stroke-width="26" '
-          f'opacity="{0.16*glow*a:.3f}"/>'
+        f'opacity="{0.16 * glow * a:.3f}"/>'
         + inner
-        + caption([("The loop isn't a feature.", 52, MUTED),
-                   ("It's the system.", 76, CYAN)], t, start=1.6)
+        + caption([("The loop isn't a feature.", 52, MUTED), ("It's the system.", 76, CYAN)], t, start=1.6)
     )
 
 
@@ -326,24 +318,23 @@ def beat_cta(t: float, d: float) -> str:
     breathe = 1 + 0.05 * math.sin(t * 1.9)
     a = ease_out(seg(t, 0.1, 0.8))
     return (
-        f'<circle cx="{cx}" cy="{cy}" r="{120*breathe:.1f}" fill="none" stroke="{CYAN}" '
+        f'<circle cx="{cx}" cy="{cy}" r="{120 * breathe:.1f}" fill="none" stroke="{CYAN}" '
         f'stroke-width="9" opacity="{a:.3f}"/>'
-        + f'<circle cx="{cx}" cy="{cy}" r="{54*breathe:.1f}" fill="none" stroke="{AMBER}" '
-          f'stroke-width="6" opacity="{a*0.85:.3f}"/>'
-        + caption([("Close one loop", 66, INK),
-                   ("this week.", 66, CYAN)], t, start=0.6)
+        + f'<circle cx="{cx}" cy="{cy}" r="{54 * breathe:.1f}" fill="none" stroke="{AMBER}" '
+        f'stroke-width="6" opacity="{a * 0.85:.3f}"/>'
+        + caption([("Close one loop", 66, INK), ("this week.", 66, CYAN)], t, start=0.6)
     )
 
 
 # (label, render fn, seconds)
 BEATS = [
-    ("hook",     beat_hook,     3.8),
-    ("problem",  beat_problem,  5.4),
-    ("measure",  beat_measure,  5.6),
+    ("hook", beat_hook, 3.8),
+    ("problem", beat_problem, 5.4),
+    ("measure", beat_measure, 5.6),
     ("feedback", beat_feedback, 6.0),
-    ("tighten",  beat_tighten,  5.8),
-    ("payoff",   beat_payoff,   5.2),
-    ("cta",      beat_cta,      3.6),
+    ("tighten", beat_tighten, 5.8),
+    ("payoff", beat_payoff, 5.2),
+    ("cta", beat_cta, 3.6),
 ]
 
 DEFS = (
@@ -376,10 +367,8 @@ def render_png(svg: str) -> bytes:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--stills", action="store_true",
-                    help="write one representative PNG per beat and exit")
-    ap.add_argument("--out", default=str(
-        Path.home() / "LocalImageGen" / "video" / "loop_svg_short.mp4"))
+    ap.add_argument("--stills", action="store_true", help="write one representative PNG per beat and exit")
+    ap.add_argument("--out", default=str(Path.home() / "LocalImageGen" / "video" / "loop_svg_short.mp4"))
     args = ap.parse_args()
 
     out_path = Path(args.out)
@@ -397,10 +386,30 @@ def main() -> None:
     print(f"Rendering {total:.1f}s @ {args.fps}fps -> {n_total} frames at {W}x{H}")
 
     proc = subprocess.Popen(
-        ["ffmpeg", "-y", "-f", "image2pipe", "-framerate", str(args.fps), "-i", "-",
-         "-c:v", "libx264", "-preset", "slow", "-crf", "17",
-         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_path)],
-        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "image2pipe",
+            "-framerate",
+            str(args.fps),
+            "-i",
+            "-",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "slow",
+            "-crf",
+            "17",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(out_path),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
     )
     n = 0
     try:
@@ -409,13 +418,13 @@ def main() -> None:
                 proc.stdin.write(render_png(frame_svg(i, f / args.fps)))
                 n += 1
                 if n % 30 == 0:
-                    print(f"  [{n/n_total*100:5.1f}%] {label:<9s}", end="\r", flush=True)
+                    print(f"  [{n / n_total * 100:5.1f}%] {label:<9s}", end="\r", flush=True)
         proc.stdin.close()
     except BrokenPipeError:
         pass
     if proc.wait() != 0:
         raise RuntimeError(f"ffmpeg failed:\n{proc.stderr.read().decode()[-800:]}")
-    print(f"\nWrote {out_path}  ({n} frames, {n/args.fps:.1f}s)")
+    print(f"\nWrote {out_path}  ({n} frames, {n / args.fps:.1f}s)")
 
 
 if __name__ == "__main__":

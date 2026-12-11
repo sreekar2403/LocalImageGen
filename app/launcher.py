@@ -107,8 +107,7 @@ def ensure_worker(base_url: str = BASE_URL, autospawn: bool | None = None) -> st
         autospawn = AUTOSPAWN
     if not autospawn:
         raise WorkerUnavailable(
-            f"LocalGen worker is not running at {base_url} and autospawn is disabled.\n"
-            + _manual_hint()
+            f"LocalGen worker is not running at {base_url} and autospawn is disabled.\n" + _manual_hint()
         )
 
     fd = _take_spawn_lock()
@@ -117,9 +116,7 @@ def ensure_worker(base_url: str = BASE_URL, autospawn: bool | None = None) -> st
             _spawn()
         except Exception as exc:  # noqa: BLE001
             _release_spawn_lock(fd)
-            raise WorkerUnavailable(
-                f"Could not start the LocalGen worker: {exc}\n" + _manual_hint()
-            ) from exc
+            raise WorkerUnavailable(f"Could not start the LocalGen worker: {exc}\n" + _manual_hint()) from exc
 
     # Poll regardless of who won the lock -- /health never touches the GPU, so
     # it answers as soon as uvicorn binds.
@@ -133,6 +130,5 @@ def ensure_worker(base_url: str = BASE_URL, autospawn: bool | None = None) -> st
         _release_spawn_lock(fd)
 
     raise WorkerUnavailable(
-        f"LocalGen worker did not come up within {SPAWN_TIMEOUT_S:.0f}s at {base_url}.\n"
-        + _manual_hint()
+        f"LocalGen worker did not come up within {SPAWN_TIMEOUT_S:.0f}s at {base_url}.\n" + _manual_hint()
     )

@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, UploadFile, File as FastAPIFile
 from fastapi.responses import FileResponse, HTMLResponse
 
-from app import service
+from app import __version__, service
 from app.config import (
     DEFAULT_GUIDANCE_SCALE,
     MODEL_NAME,
@@ -47,7 +47,7 @@ app = FastAPI(
         "Local image and SVG generation (FLUX.2-klein-4B + Ollama). "
         "One GPU-owning worker, fronted by MCP adapters for any harness."
     ),
-    version="0.2.0",
+    version=__version__,
 )
 
 
@@ -63,11 +63,13 @@ def health():
 
 @app.get("/platforms")
 def platforms():
+    """Platform dimension presets."""
     return PLATFORMS
 
 
 @app.get("/capabilities")
 def capabilities():
+    """Machine-readable capability/preset listing for clients."""
     return {
         "kinds": ["image", "edit", "svg", "enhance", "video"],
         "image_model": MODEL_NAME,
@@ -85,6 +87,7 @@ def capabilities():
 
 @app.get("/models")
 def models():
+    """Manager status: resident backend, VRAM, registered backends."""
     return get_manager().status()
 
 
@@ -131,16 +134,28 @@ def _artifact_response(art) -> ArtifactResponse:
 
 @app.post("/v1/image", response_model=ArtifactResponse)
 def v1_image(req: ImageRequest):
+    """Generate an image (sync, ~10s warm)."""
     try:
         return _artifact_response(
             service.generate_image(
-                prompt=req.prompt, platform=req.platform, width=req.width,
-                height=req.height, steps=req.steps, seed=req.seed, path=req.path,
-                negative_prompt=req.negative_prompt, guidance_scale=req.guidance_scale,
-                enhance=req.enhance, style=req.style,
-                text_overlay=req.text_overlay, text_position=req.text_position,
-                text_color=req.text_color, text_bg_color=req.text_bg_color,
-                text_font_size=req.text_font_size, text_padding=req.text_padding,
+                prompt=req.prompt,
+                platform=req.platform,
+                width=req.width,
+                height=req.height,
+                steps=req.steps,
+                seed=req.seed,
+                path=req.path,
+                negative_prompt=req.negative_prompt,
+                guidance_scale=req.guidance_scale,
+                enhance=req.enhance,
+                style=req.style,
+                text_overlay=req.text_overlay,
+                text_position=req.text_position,
+                text_color=req.text_color,
+                text_bg_color=req.text_bg_color,
+                text_font_size=req.text_font_size,
+                text_padding=req.text_padding,
+                n=req.n,
             )
         )
     except Exception as exc:  # noqa: BLE001
@@ -149,15 +164,21 @@ def v1_image(req: ImageRequest):
 
 @app.post("/v1/image/edit", response_model=ArtifactResponse)
 def v1_edit(req: EditRequest):
+    """Edit/combine reference images with a text instruction (sync)."""
     for p in req.image_paths:
         if not os.path.isfile(p):
             raise HTTPException(status_code=400, detail=f"reference image not found: {p}")
     try:
         return _artifact_response(
             service.generate_image(
-                prompt=req.prompt, width=req.width, height=req.height,
-                steps=req.steps, seed=req.seed, path=req.path,
+                prompt=req.prompt,
+                width=req.width,
+                height=req.height,
+                steps=req.steps,
+                seed=req.seed,
+                path=req.path,
                 reference_images=req.image_paths,
+                n=req.n,
             )
         )
     except Exception as exc:  # noqa: BLE001
@@ -166,15 +187,23 @@ def v1_edit(req: EditRequest):
 
 @app.post("/v1/svg", response_model=ArtifactResponse)
 def v1_svg(req: SvgRequest):
+    """Generate an SVG, author or trace mode (sync)."""
     if req.mode not in ("author", "trace"):
         raise HTTPException(status_code=422, detail="mode must be 'author' or 'trace'")
     try:
         return _artifact_response(
             service.generate_svg(
-                prompt=req.prompt, mode=req.mode, svg_kind=req.svg_kind,
-                size=req.size, path=req.path, colors=req.colors, seed=req.seed,
-                model=req.model, max_repairs=req.max_repairs,
-                enhance=req.enhance, style=req.style,
+                prompt=req.prompt,
+                mode=req.mode,
+                svg_kind=req.svg_kind,
+                size=req.size,
+                path=req.path,
+                colors=req.colors,
+                seed=req.seed,
+                model=req.model,
+                max_repairs=req.max_repairs,
+                enhance=req.enhance,
+                style=req.style,
             )
         )
     except Exception as exc:  # noqa: BLE001
@@ -183,16 +212,16 @@ def v1_svg(req: SvgRequest):
 
 @app.post("/v1/svg/edit", response_model=ArtifactResponse)
 def v1_svg_edit(req: SvgEditRequest):
+    """Apply a text instruction to existing SVG, from a path or literal source (sync)."""
     try:
-        return _artifact_response(
-            service.edit_svg(req.svg, req.instruction, req.path, req.model)
-        )
+        return _artifact_response(service.edit_svg(req.svg, req.instruction, req.path, req.model))
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"svg edit failed: {exc}") from exc
 
 
 @app.post("/v1/enhance")
 def v1_enhance(req: EnhanceRequest):
+    """Expand a prompt with the local LLM (no image generation)."""
     from app.backends.enhance import enhance_prompt
 
     try:
@@ -220,6 +249,7 @@ def v1_video(req: VideoRequest):
 
 @app.post("/jobs", response_model=JobRef, status_code=202)
 def submit_job(req: JobSubmit):
+    """Queue any job kind (video/image/svg) for the background runner."""
     from app.jobs import get_store
 
     if req.kind not in ("video", "image", "svg"):
@@ -231,6 +261,7 @@ def submit_job(req: JobSubmit):
 
 @app.get("/jobs", response_model=list[JobStatus])
 def list_jobs(status: str | None = None, kind: str | None = None, limit: int = 20):
+    """List recent jobs, newest first."""
     from app.jobs import get_store
 
     return [JobStatus(**j) for j in get_store().list(status, kind, limit)]
@@ -238,6 +269,7 @@ def list_jobs(status: str | None = None, kind: str | None = None, limit: int = 2
 
 @app.get("/jobs/{job_id}", response_model=JobStatus)
 def get_job(job_id: str):
+    """One job's status/result by id."""
     from app.jobs import get_store
 
     job = get_store().get(job_id)
@@ -248,6 +280,7 @@ def get_job(job_id: str):
 
 @app.post("/jobs/{job_id}/cancel", response_model=JobStatus)
 def cancel_job(job_id: str):
+    """Cancel a queued job outright, or flag a running one to stop at its next step."""
     from app.jobs import get_store
 
     job = get_store().request_cancel(job_id)
@@ -273,6 +306,7 @@ def serve_image(filename: str):
 
 @app.post("/admin/evict")
 def admin_evict(backend: str | None = None):
+    """Evict the resident GPU backend (frees VRAM for other apps)."""
     return get_manager().evict(backend)
 
 
