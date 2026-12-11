@@ -37,6 +37,11 @@ import torch
 from app.backends.base import Artifact, JobCancelled, Progress
 from app.config import VIDEO_MODEL
 
+# Pre-converted bf16 UMT5-XXL (~11 GB). transformers 5.15 materialises the stock
+# fp32 encoder (~22 GB RSS) before the bf16 cast and access-violates in
+# c10.dll on this machine; loading bf16 shards directly avoids the cast.
+BF16_TEXT_ENCODER = Path.home() / "LocalImageGen" / "video_enc_bf16"
+
 # The reference implementation's negative prompt, in English.
 DEFAULT_NEGATIVE = (
     "bright tones, overexposed, static, blurred details, subtitles, style, artwork, "
@@ -47,6 +52,13 @@ DEFAULT_NEGATIVE = (
 )
 
 MAX_SEQUENCE_LENGTH = 226
+
+# Prompt-embed cache: stage A (load 11GB encoder + CPU encode) costs ~60s and
+# is bit-identical for a repeated (prompt, negative) pair -- most take1/take2
+# jobs reuse the prompt, and the negative prompt is a module constant. Small
+# FIFO LRU; entries are ~2MB bf16 tensors. Only touched from the GPU thread.
+_EMBED_CACHE: dict[tuple[str, str], tuple[torch.Tensor, torch.Tensor]] = {}
+_EMBED_CACHE_MAX = 8
 
 
 def snap_frames(n: int) -> int:
@@ -70,22 +82,33 @@ def encode_prompts_on_cpu(
     """Stage A. Replicates `_get_t5_prompt_embeds` (pipeline_wan.py:158) on CPU.
 
     The text encoder is loaded, used, and dropped inside this function so it is
-    never resident while the GPU stages run.
+    never resident while the GPU stages run. Repeated (prompt, negative)
+    pairs are served from _EMBED_CACHE with identical tensors.
     """
+    cache_key = (prompt, negative_prompt)
+    cached = _EMBED_CACHE.get(cache_key)
+    if cached is not None:
+        if progress:
+            progress(0.06, "prompt embeds (cached)")
+        return cached[0].clone(), cached[1].clone()
+
     from transformers import AutoTokenizer, UMT5EncoderModel
 
     if progress:
         progress(0.02, "loading text encoder (CPU)")
 
     tokenizer = AutoTokenizer.from_pretrained(model_name, subfolder="tokenizer")
-    text_encoder = UMT5EncoderModel.from_pretrained(
-        model_name, subfolder="text_encoder", torch_dtype=torch.bfloat16
-    )
+    if BF16_TEXT_ENCODER.exists():
+        text_encoder = UMT5EncoderModel.from_pretrained(str(BF16_TEXT_ENCODER), torch_dtype=torch.bfloat16)
+    else:
+        text_encoder = UMT5EncoderModel.from_pretrained(
+            model_name, subfolder="text_encoder", torch_dtype=torch.bfloat16
+        )
     text_encoder.eval()
 
     def embed(text: str) -> torch.Tensor:
         cleaned = [_prompt_clean(text)]
-        inputs = tokenizer(
+        inputs = tokenizer(  # noqa: F821 - closure over outer-scope local (defined above)
             cleaned,
             padding="max_length",
             max_length=MAX_SEQUENCE_LENGTH,
@@ -97,14 +120,11 @@ def encode_prompts_on_cpu(
         ids, mask = inputs.input_ids, inputs.attention_mask
         seq_lens = mask.gt(0).sum(dim=1).long()
         with torch.no_grad():
-            out = text_encoder(ids, mask).last_hidden_state
+            out = text_encoder(ids, mask).last_hidden_state  # noqa: F821 - closure, see above
         out = out.to(dtype=torch.bfloat16)
-        trimmed = [u[:v] for u, v in zip(out, seq_lens)]
+        trimmed = [u[:v] for u, v in zip(out, seq_lens, strict=False)]
         return torch.stack(
-            [
-                torch.cat([u, u.new_zeros(MAX_SEQUENCE_LENGTH - u.size(0), u.size(1))])
-                for u in trimmed
-            ],
+            [torch.cat([u, u.new_zeros(MAX_SEQUENCE_LENGTH - u.size(0), u.size(1))]) for u in trimmed],
             dim=0,
         )
 
@@ -117,6 +137,9 @@ def encode_prompts_on_cpu(
         del text_encoder, tokenizer
         gc.collect()
 
+    _EMBED_CACHE[cache_key] = (positive.clone(), negative.clone())
+    while len(_EMBED_CACHE) > _EMBED_CACHE_MAX:
+        _EMBED_CACHE.pop(next(iter(_EMBED_CACHE)))
     return positive, negative
 
 
@@ -151,9 +174,7 @@ class VideoWanBackend:
 
         # The VAE is published in fp32; keeping it there avoids decode artifacts
         # and costs only ~0.5 GB.
-        vae = AutoencoderKLWan.from_pretrained(
-            self.model_name, subfolder="vae", torch_dtype=torch.float32
-        )
+        vae = AutoencoderKLWan.from_pretrained(self.model_name, subfolder="vae", torch_dtype=torch.float32)
         pipe = WanPipeline.from_pretrained(
             self.model_name,
             vae=vae,
@@ -163,9 +184,7 @@ class VideoWanBackend:
         assert pipe.text_encoder is None, "text encoder must not be resident on the GPU"
 
         # flow_shift 3.0 is the reference setting for 480p (5.0 for 720p).
-        pipe.scheduler = UniPCMultistepScheduler.from_config(
-            pipe.scheduler.config, flow_shift=3.0
-        )
+        pipe.scheduler = UniPCMultistepScheduler.from_config(pipe.scheduler.config, flow_shift=3.0)
         pipe.vae.enable_tiling()  # AutoencoderKLWan.enable_tiling, line 1093
         pipe.enable_model_cpu_offload()
 
@@ -205,9 +224,7 @@ class VideoWanBackend:
 
         num_frames = snap_frames(params.get("num_frames") or 33)
         if num_frames != (params.get("num_frames") or 33):
-            warnings.append(
-                f"num_frames adjusted to {num_frames} ((n-1) must be divisible by 4)"
-            )
+            warnings.append(f"num_frames adjusted to {num_frames} ((n-1) must be divisible by 4)")
         if width % 16 or height % 16:
             raise ValueError(f"width and height must be divisible by 16, got {width}x{height}")
 
@@ -215,9 +232,7 @@ class VideoWanBackend:
         start = time.perf_counter()
 
         # --- Stage A: CPU text encoding -------------------------------------
-        positive_embeds, negative_embeds = encode_prompts_on_cpu(
-            prompt, negative, self.model_name, progress
-        )
+        positive_embeds, negative_embeds = encode_prompts_on_cpu(prompt, negative, self.model_name, progress)
         encode_s = time.perf_counter() - start
 
         if cancelled and cancelled():

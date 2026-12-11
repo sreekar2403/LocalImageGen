@@ -47,14 +47,17 @@ WARN_GUIDANCE = (
     "guidance is disabled (is_distilled=true)."
 )
 WARN_NEGATIVE = (
-    "negative_prompt is ignored: FLUX.2-klein-4B is distilled, so negative "
-    "prompt embeddings are never applied."
+    "negative_prompt is ignored: FLUX.2-klein-4B is distilled, so negative prompt embeddings are never applied."
 )
 
 # Latent geometry: FLUX2 requires dimensions that are multiples of 16.
 DIMENSION_MULTIPLE = 16
 MIN_DIMENSION = 256
 MAX_DIMENSION = int(os.environ.get("LOCALIMAGEGEN_MAX_DIMENSION", 1024))
+# Video has its own ceiling (presets are 480p; 1280 leaves headroom for 720p-ish
+# experiments without touching the image limit). Schemas import these constants
+# -- a limit stated in two places will drift, and did (see git history).
+VIDEO_MAX_DIMENSION = 1280
 
 # --- runtime -----------------------------------------------------------------
 
@@ -77,10 +80,7 @@ MIN_RESIDENCY_S = float(os.environ.get("LOCALIMAGEGEN_MIN_RESIDENCY_S", 60))
 LLM_PROVIDER = os.environ.get("LOCALIMAGEGEN_LLM_PROVIDER", "lmstudio").lower()
 LMSTUDIO_URL = os.environ.get("LOCALIMAGEGEN_LMSTUDIO_URL", "http://127.0.0.1:1234")
 _DEFAULT_LLM_MODEL = {"lmstudio": "qwen3.5-4b", "ollama": _DEFAULT_OLLAMA_MODEL}
-LLM_MODEL = (
-    os.environ.get("LOCALIMAGEGEN_LLM_MODEL")
-    or _DEFAULT_LLM_MODEL.get(LLM_PROVIDER, _DEFAULT_OLLAMA_MODEL)
-)
+LLM_MODEL = os.environ.get("LOCALIMAGEGEN_LLM_MODEL") or _DEFAULT_LLM_MODEL.get(LLM_PROVIDER, _DEFAULT_OLLAMA_MODEL)
 
 OLLAMA_GPU = os.environ.get("LOCALIMAGEGEN_OLLAMA_GPU", "0") not in ("0", "false", "False")
 OLLAMA_NUM_GPU = -1 if OLLAMA_GPU else 0
@@ -105,11 +105,13 @@ PLATFORMS = {
 VIDEO_PRESETS = {
     # Wan requires dimensions divisible by 16 and (num_frames - 1) % 4 == 0.
     # 480p is the resolution the 1.3B model was trained for.
-    "short-480p":  {"width": 832, "height": 480, "num_frames": 33, "steps": 20, "fps": 16},
-    "tiny-480p":   {"width": 832, "height": 480, "num_frames": 17, "steps": 15, "fps": 16},
-    "long-480p":   {"width": 832, "height": 480, "num_frames": 49, "steps": 25, "fps": 16},
+    "short-480p": {"width": 832, "height": 480, "num_frames": 33, "steps": 20, "fps": 16},
+    # steps 20 (not 15): eval sweep on vid-lotus showed clearer subject
+    # presence/motion at 20 vs 15, guidance 5->7 showed nothing. See docs/quality-baseline.md.
+    "tiny-480p": {"width": 832, "height": 480, "num_frames": 17, "steps": 20, "fps": 16},
+    "long-480p": {"width": 832, "height": 480, "num_frames": 49, "steps": 25, "fps": 16},
     "square-480p": {"width": 480, "height": 480, "num_frames": 33, "steps": 20, "fps": 16},
-    "portrait":    {"width": 480, "height": 832, "num_frames": 33, "steps": 20, "fps": 16},
+    "portrait": {"width": 480, "height": 832, "num_frames": 33, "steps": 20, "fps": 16},
 }
 
 SVG_PRESETS = {

@@ -6,6 +6,7 @@ format sequence. It lives here once now.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from app.backends.base import Artifact
@@ -15,8 +16,44 @@ from app.config import (
     SVG_PRESETS,
     resolve_dimensions,
 )
+from app.imaging import tile_images
 from app.manager import get_manager
 from app.storage import resolve_output_path
+
+
+def _reference_dimensions(path: str) -> tuple[int, int]:
+    """Size for an edit output: the reference's aspect, fit inside MAX_DIMENSION.
+
+    Without this, edits defaulted to the square 1024x1024 platform preset and
+    squashed non-square sources. Snapping/clamping happens in
+    resolve_dimensions, so this only needs aspect + rough scale.
+    """
+    from PIL import Image
+
+    from app.config import MAX_DIMENSION
+
+    with Image.open(path) as im:
+        w, h = im.size
+    longest = max(w, h) or 1
+    scale = min(1.0, MAX_DIMENSION / longest)
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def _maybe_enhance(
+    prompt: str, style: str | None, enhance: bool, warnings: list[str], default_style: str | None = None
+) -> str:
+    """Best-effort prompt enhancement; failures fall back to the original prompt."""
+    if not enhance:
+        return prompt
+    from app.backends.enhance import enhance_prompt
+
+    try:
+        result = enhance_prompt(prompt, style or default_style)
+        warnings.append(f"prompt enhanced with {result['model']} ({result['style']})")
+        return result["prompt"]
+    except Exception as exc:  # noqa: BLE001 - enhancement is best-effort
+        warnings.append(f"prompt enhancement failed, using original: {exc}")
+        return prompt
 
 
 def generate_image(
@@ -38,48 +75,72 @@ def generate_image(
     text_bg_color: str = "#00000080",
     text_font_size: int = 48,
     text_padding: int = 20,
+    n: int = 1,
     progress=None,
 ) -> Artifact:
+    """Text-to-image or reference edit through the GPU lease (kind follows reference_images)."""
     warnings: list[str] = []
+    if reference_images and not (width and height):
+        width, height = _reference_dimensions(str(reference_images[0]))
     w, h = resolve_dimensions(platform, width, height, warnings)
     mgr = get_manager()
 
-    prompt_used = prompt
-    if enhance:
-        from app.backends.enhance import enhance_prompt
-
-        try:
-            result = enhance_prompt(prompt, style)
-            prompt_used = result["prompt"]
-            warnings.append(f"prompt enhanced with {result['model']} ({result['style']})")
-        except Exception as exc:  # noqa: BLE001 - enhancement is best-effort
-            warnings.append(f"prompt enhancement failed, using original: {exc}")
+    prompt_used = _maybe_enhance(prompt, style, enhance, warnings)
 
     kind = "edit" if reference_images else "image"
     out_path = resolve_output_path(path, kind)
 
-    return mgr.run(
-        "image.flux2-klein",
-        {
-            "prompt": prompt_used,
-            "width": w,
-            "height": h,
-            "steps": steps or DEFAULT_STEPS,
-            "seed": seed,
-            "out_path": out_path,
-            "negative_prompt": negative_prompt,
-            "guidance_scale": guidance_scale,
-            "reference_images": reference_images or [],
-            "text_overlay": text_overlay,
-            "text_position": text_position,
-            "text_color": text_color,
-            "text_bg_color": text_bg_color,
-            "text_font_size": text_font_size,
-            "text_padding": text_padding,
-            "warnings": warnings,
-        },
-        progress,
+    params: dict[str, Any] = {
+        "prompt": prompt_used,
+        "width": w,
+        "height": h,
+        "steps": steps or DEFAULT_STEPS,
+        "seed": seed,
+        "out_path": out_path,
+        "negative_prompt": negative_prompt,
+        "guidance_scale": guidance_scale,
+        "reference_images": reference_images or [],
+        "text_overlay": text_overlay,
+        "text_position": text_position,
+        "text_color": text_color,
+        "text_bg_color": text_bg_color,
+        "text_font_size": text_font_size,
+        "text_padding": text_padding,
+        "warnings": warnings,
+    }
+    variants = max(1, min(int(n or 1), 4))
+    if variants == 1:
+        return mgr.run("image.flux2-klein", params, progress)
+
+    # Best-of-n (opt-in): render consecutive seeds through the same resident
+    # backend, tile a contact sheet, and let the caller pick the winner. The
+    # first variant stays the artifact path so existing consumers keep working.
+    base_seed = int(seed) if seed is not None else int(time.time() * 1000) % 1_000_000
+    start = time.perf_counter()
+    arts = []
+    for i in range(variants):
+        p = dict(params)
+        p["seed"] = base_seed + i
+        p["warnings"] = list(warnings)
+        if i:
+            p["out_path"] = out_path.with_name(f"{out_path.stem}-v{i}{out_path.suffix}")
+        arts.append(mgr.run("image.flux2-klein", p, progress))
+    first = arts[0]
+    sheet = tile_images(
+        [a.path for a in arts],
+        out_path.with_name(f"{out_path.stem}-variants{out_path.suffix}"),
+        columns=2,
     )
+    first.elapsed_s = round(time.perf_counter() - start, 2)
+    first.meta = {
+        **first.meta,
+        "n": variants,
+        "variant_seeds": [base_seed + i for i in range(variants)],
+        "variants": [str(a.path) for a in arts],
+        "contact_sheet": str(sheet),
+    }
+    first.warnings = [*first.warnings, f"best-of-{variants}: pick from contact sheet {sheet}"]
+    return first
 
 
 def generate_svg(
@@ -96,21 +157,13 @@ def generate_svg(
     style: str | None = None,
     progress=None,
 ) -> Artifact:
+    """SVG via LLM authoring or FLUX-raster tracing, selected by `mode`."""
     warnings: list[str] = []
     mgr = get_manager()
     out_path = resolve_output_path(path, "svg")
     resolved_size = int(size or SVG_PRESETS.get(svg_kind, {}).get("size", 512))
 
-    prompt_used = prompt
-    if enhance:
-        from app.backends.enhance import enhance_prompt
-
-        try:
-            result = enhance_prompt(prompt, style)
-            prompt_used = result["prompt"]
-            warnings.append(f"prompt enhanced with {result['model']}")
-        except Exception as exc:  # noqa: BLE001
-            warnings.append(f"prompt enhancement failed, using original: {exc}")
+    prompt_used = _maybe_enhance(prompt, style, enhance, warnings)
 
     backend = "svg.trace" if mode == "trace" else "svg.author"
     return mgr.run(
@@ -192,6 +245,7 @@ def edit_svg(svg: str, instruction: str, path: str | None = None, model: str | N
 
 
 def health() -> dict[str, Any]:
+    """Worker health: image model load state + manager status. Never loads a model."""
     mgr = get_manager()
     status = mgr.status()
     image = mgr.get("image.flux2-klein")
@@ -223,6 +277,7 @@ def generate_video(
     progress=None,
     is_cancelled=None,
 ) -> Artifact:
+    """Wan text-to-video. Synchronous here; HTTP/MCP queue it as a job."""
     from app.config import VIDEO_PRESETS
 
     warnings: list[str] = []
@@ -230,16 +285,9 @@ def generate_video(
     if preset not in VIDEO_PRESETS:
         warnings.append(f"unknown preset {preset!r}, using short-480p")
 
-    prompt_used = prompt
-    if enhance:
-        from app.backends.enhance import enhance_prompt
-
-        try:
-            result = enhance_prompt(prompt, style)
-            prompt_used = result["prompt"]
-            warnings.append(f"prompt enhanced with {result['model']}")
-        except Exception as exc:  # noqa: BLE001
-            warnings.append(f"prompt enhancement failed, using original: {exc}")
+    # Video prompts structure differently from stills: subject -> motion ->
+    # camera -> scene. Default to the wan style here.
+    prompt_used = _maybe_enhance(prompt, style, enhance, warnings, default_style="wan")
 
     out_path = resolve_output_path(path, "video")
     return get_manager().run(

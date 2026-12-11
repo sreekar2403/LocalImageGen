@@ -1,4 +1,6 @@
-"""Back-compat shim over `app/backends/enhance.py`.
+"""LEGACY ARCHIVE -- historical shim, unsupported. See legacy/README.md.
+
+Back-compat shim over `app/backends/enhance.py`.
 
 Two bugs from the original are fixed by delegating:
 

@@ -13,6 +13,7 @@ bypass the GPU thread entirely and run concurrently.
 from __future__ import annotations
 
 import gc
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,7 @@ from typing import Any
 from app.backends.base import Artifact, Backend, Progress
 from app.config import IDLE_EVICT_S, MIN_RESIDENCY_S
 
+logger = logging.getLogger(__name__)
 MB = 1024 * 1024
 
 
@@ -39,6 +41,7 @@ class ModelManager:
         self._resident_since = 0.0
         self._last_used = time.monotonic()
         self._swaps = 0
+        self._registration_errors: list[str] = []
         self._idle_evict_s = idle_evict_s
         self._min_residency_s = min_residency_s
         self._stop = threading.Event()
@@ -188,6 +191,7 @@ class ModelManager:
             }
             swaps = self._swaps
             last_used = self._last_used
+            registration_errors = list(self._registration_errors)
         return {
             "resident_backend": resident,
             "vram_free_mb": free,
@@ -196,6 +200,7 @@ class ModelManager:
             "idle_s": round(time.monotonic() - last_used, 1),
             "idle_evict_s": self._idle_evict_s,
             "backends": backends,
+            "registration_errors": registration_errors,
         }
 
 
@@ -211,28 +216,54 @@ def get_manager() -> ModelManager:
             return _manager
 
         mgr = ModelManager()
-
-        from app.backends.image_flux import ImageFluxBackend
-
-        mgr.register(ImageFluxBackend())
-
-        try:
-            from app.backends.video_wan import VideoWanBackend
-
-            mgr.register(VideoWanBackend())
-        except Exception:  # noqa: BLE001 - video deps are optional
-            pass
-
-        # CPU-only backends: never leased, safe to run alongside a GPU job.
-        try:
-            from app.backends.enhance import EnhanceBackend
-            from app.backends.svg import SvgAuthorBackend, SvgTraceBackend
-
-            mgr.register(EnhanceBackend())
-            mgr.register(SvgAuthorBackend())
-            mgr.register(SvgTraceBackend(mgr))
-        except Exception:  # noqa: BLE001 - SVG deps optional at import time
-            pass
+        _register_all(mgr)
 
         _manager = mgr
         return _manager
+
+
+def _register_all(mgr: ModelManager) -> None:
+    """Register every backend; optional ones fail loudly, never silently.
+
+    A silently-missing backend used to surface later as a cryptic
+    "unknown backend" KeyError. Failures are now logged and recorded on
+    mgr._registration_errors (visible in /health status). The image backend
+    is not optional: if it cannot import, the worker cannot serve -- raise.
+    """
+    from app.backends.image_flux import ImageFluxBackend
+
+    mgr.register(ImageFluxBackend())
+
+    def _optional(label: str, factory) -> None:
+        try:
+            mgr.register(factory())
+        except Exception as exc:  # noqa: BLE001 - one bad backend must not kill the rest
+            msg = f"{label}: {type(exc).__name__}: {exc}"
+            logger.warning("backend registration failed (%s)", msg)
+            mgr._registration_errors.append(msg)
+
+    def _video():
+        from app.backends.video_wan import VideoWanBackend
+
+        return VideoWanBackend()
+
+    def _enhance():
+        from app.backends.enhance import EnhanceBackend
+
+        return EnhanceBackend()
+
+    def _svg_author():
+        from app.backends.svg_author import SvgAuthorBackend
+
+        return SvgAuthorBackend()
+
+    def _svg_trace():
+        from app.backends.svg_trace import SvgTraceBackend
+
+        return SvgTraceBackend(mgr)  # nested FLUX call goes through the GPU lease
+
+    _optional("video.wan21-t2v-1.3b", _video)
+    # CPU-only backends: never leased, safe to run alongside a GPU job.
+    _optional("enhance.ollama", _enhance)
+    _optional("svg.author", _svg_author)
+    _optional("svg.trace", _svg_trace)

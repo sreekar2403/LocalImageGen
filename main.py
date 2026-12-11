@@ -8,9 +8,10 @@
     python main.py enhance "a cat"
     python main.py status | evict | bench
 
-This file used to be empty ("do not use" per AGENTS.md). It is now the single
-entrypoint; the old batch_generate.py / generate_single.py duplicated the
-pipeline three ways and are gone.
+This file is a thin HTTP client: every command (except `serve`, `web`, and
+the in-process `bench` measurement tool) talks to the GPU worker via
+app.launcher, so all entry points share one resident model. Generation
+orchestration lives in app/service.py, inside the worker process.
 """
 
 from __future__ import annotations
@@ -18,6 +19,32 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+
+
+def _http_call(method: str, path: str, payload: dict | None = None) -> dict:
+    """One HTTP round-trip to the worker (auto-spawning it if needed).
+
+    The CLI is a client, exactly like the MCP adapter: it never loads a model
+    in-process, so generation shares the worker's resident model instead of
+    paying a ~24s cold load on every invocation (and `status` now reports the
+    worker's real state, not a fresh in-process manager's).
+    """
+    import httpx
+
+    from app.config import BASE_URL
+    from app.launcher import ensure_worker
+
+    base = ensure_worker(BASE_URL)
+    timeout = httpx.Timeout(connect=10.0, read=900.0, write=30.0, pool=10.0)
+    with httpx.Client(timeout=timeout) as client:
+        resp = client.request(method, f"{base}{path}", json=payload)
+    if resp.status_code >= 400:
+        try:
+            detail = resp.json().get("detail", resp.text)
+        except Exception:  # noqa: BLE001
+            detail = resp.text
+        raise SystemExit(f"worker returned {resp.status_code}: {detail}")
+    return resp.json()
 
 
 def _print_artifact(art) -> None:
@@ -37,6 +64,10 @@ def _print_artifact(art) -> None:
         bits.append(f"{meta['path_count']} paths")
     bits.append(f"{d.get('elapsed_s', 0)}s")
     print("  " + " · ".join(bits))
+    for v in meta.get("variants") or []:
+        print(f"  variant: {v}")
+    if meta.get("contact_sheet"):
+        print(f"  contact sheet: {meta['contact_sheet']}")
     for w in d.get("warnings") or []:
         print(f"  note: {w}")
 
@@ -68,92 +99,143 @@ def cmd_web(args) -> None:
 
 
 def cmd_image(args) -> None:
-    from app import service
-
-    art = service.generate_image(
-        prompt=args.prompt, platform=args.platform, width=args.width,
-        height=args.height, steps=args.steps, seed=args.seed, path=args.out,
-        enhance=args.enhance, style=args.style,
-        text_overlay=args.text, text_position=args.text_position,
-        text_color=args.text_color, text_bg_color=args.text_bg_color,
-        text_font_size=args.text_font_size, text_padding=args.text_padding,
+    art = _http_call(
+        "POST",
+        "/v1/image",
+        {
+            "prompt": args.prompt,
+            "platform": args.platform,
+            "width": args.width,
+            "height": args.height,
+            "steps": args.steps,
+            "seed": args.seed,
+            "path": args.out,
+            "enhance": args.enhance,
+            "style": args.style,
+            "text_overlay": args.text,
+            "text_position": args.text_position,
+            "text_color": args.text_color,
+            "text_bg_color": args.text_bg_color,
+            "text_font_size": args.text_font_size,
+            "text_padding": args.text_padding,
+            "n": args.n,
+        },
     )
     _print_artifact(art)
 
 
 def cmd_edit(args) -> None:
-    from app import service
-
-    art = service.generate_image(
-        prompt=args.prompt, reference_images=args.images, steps=args.steps,
-        seed=args.seed, path=args.out,
+    art = _http_call(
+        "POST",
+        "/v1/image/edit",
+        {
+            "prompt": args.prompt,
+            "image_paths": args.images,
+            "steps": args.steps,
+            "seed": args.seed,
+            "path": args.out,
+            "n": args.n,
+        },
     )
     _print_artifact(art)
 
 
 def cmd_svg(args) -> None:
-    from app import service
-
-    art = service.generate_svg(
-        prompt=args.prompt, mode="trace" if args.trace else "author",
-        svg_kind=args.kind, size=args.size, path=args.out, colors=args.colors,
-        seed=args.seed, model=args.model, enhance=args.enhance,
+    art = _http_call(
+        "POST",
+        "/v1/svg",
+        {
+            "prompt": args.prompt,
+            "mode": "trace" if args.trace else "author",
+            "svg_kind": args.kind,
+            "size": args.size,
+            "path": args.out,
+            "colors": args.colors,
+            "seed": args.seed,
+            "model": args.model,
+            "enhance": args.enhance,
+        },
     )
     _print_artifact(art)
-    if art.text and len(art.text) < 4000:
-        print("\n" + art.text)
+    if art.get("text") and len(art["text"]) < 4000:
+        print("\n" + art["text"])
 
 
 def cmd_video(args) -> None:
-    from app import service
+    """Submit a video job to the worker and poll it (the job-queue path).
 
-    def progress(frac, msg):
-        # chr(13) avoids an escape sequence entirely -- this file has been fighting
-        # backslash handling through the shell.
-        print(chr(13) + f"  [{frac * 100:5.1f}%] {msg:<40s}", end="", flush=True)
+    Ctrl-C detaches the CLI but leaves the job running in the worker; reattach
+    with `jobs <id>`.
+    """
+    import time
 
-    art = service.generate_video(
-        prompt=args.prompt, preset=args.preset, num_frames=args.frames,
-        steps=args.steps, seed=args.seed, fps=args.fps, path=args.out,
-        codec=args.codec, enhance=args.enhance, progress=progress,
-    )
+    payload = {
+        k: v
+        for k, v in {
+            "prompt": args.prompt,
+            "preset": args.preset,
+            "num_frames": args.frames,
+            "steps": args.steps,
+            "seed": args.seed,
+            "fps": args.fps,
+            "path": args.out,
+            "codec": args.codec,
+            "enhance": args.enhance or None,
+        }.items()
+        if v is not None
+    }
+    job = _http_call("POST", "/v1/video", payload)
+    job_id = job["job_id"]
+    print(f"  job {job_id} queued -- polling (Ctrl-C leaves it running in the worker)")
+    last = ""
+    status = {}
+    try:
+        while True:
+            status = _http_call("GET", f"/jobs/{job_id}")
+            line = (
+                f"  [{round((status.get('progress') or 0) * 100):3d}%] {status.get('progress_msg') or status['status']}"
+            )
+            if line != last:
+                print(chr(13) + line.ljust(64), end="", flush=True)
+                last = line
+            if status["status"] in ("done", "error", "cancelled"):
+                break
+            time.sleep(2)
+    except KeyboardInterrupt:
+        print(f"\n  detached -- job {job_id} keeps running; inspect with: python main.py jobs {job_id}")
+        return
     print()
+    if status["status"] != "done":
+        print(f"  job {status['status']}: {status.get('error')}")
+        raise SystemExit(1)
+    art = status["result"]
     _print_artifact(art)
-    meta = art.meta
-    print(f"  {meta['num_frames']} frames @ {meta['fps']}fps = {meta['duration_s']}s")
-    print(f"  encode {meta['text_encode_s']}s (CPU) + denoise {meta['denoise_s']}s (GPU)")
-    print(f"  contact sheet: {meta['contact_sheet']}")
+    meta = art.get("meta") or {}
+    if meta.get("num_frames"):
+        print(f"  {meta['num_frames']} frames @ {meta['fps']}fps = {meta['duration_s']}s")
+        print(f"  encode {meta['text_encode_s']}s (CPU) + denoise {meta['denoise_s']}s (GPU)")
 
 
 def cmd_jobs(args) -> None:
-    from app.jobs import get_store
-
-    store = get_store()
     if args.job_id:
-        job = store.get(args.job_id)
-        print(json.dumps(job, indent=2, default=str) if job else f"no such job: {args.job_id}")
+        print(json.dumps(_http_call("GET", f"/jobs/{args.job_id}"), indent=2, default=str))
         return
-    for j in store.list(limit=args.limit):
+    for j in _http_call("GET", f"/jobs?limit={args.limit}"):
         pct = round((j.get("progress") or 0) * 100)
         print(f"{j['id']}  {j['kind']:6s} {j['status']:9s} {pct:3d}%  {j.get('progress_msg') or ''}")
 
 
 def cmd_enhance(args) -> None:
-    from app.backends.enhance import enhance_prompt
-
-    print(enhance_prompt(args.prompt, args.style)["prompt"])
+    data = _http_call("POST", "/v1/enhance", {"prompt": args.prompt, "style": args.style})
+    print(data["prompt"])
 
 
 def cmd_status(args) -> None:
-    from app import service
-
-    print(json.dumps(service.health(), indent=2, default=str))
+    print(json.dumps(_http_call("GET", "/health"), indent=2, default=str))
 
 
 def cmd_evict(args) -> None:
-    from app.manager import get_manager
-
-    print(json.dumps(get_manager().evict(), indent=2, default=str))
+    print(json.dumps(_http_call("POST", "/admin/evict"), indent=2, default=str))
 
 
 def cmd_bench(args) -> None:
@@ -184,13 +266,19 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--enhance", action="store_true")
     i.add_argument("--style")
     i.add_argument("--text", help="text to overlay on the image")
-    i.add_argument("--text-position", default="bottom",
-                   choices=["top", "bottom", "center", "top-left", "top-right", "bottom-left", "bottom-right"],
-                   help="position of text overlay (default: bottom)")
+    i.add_argument(
+        "--text-position",
+        default="bottom",
+        choices=["top", "bottom", "center", "top-left", "top-right", "bottom-left", "bottom-right"],
+        help="position of text overlay (default: bottom)",
+    )
     i.add_argument("--text-color", default="#FFFFFF", help="text color in hex (default: #FFFFFF)")
-    i.add_argument("--text-bg-color", default="#00000080", help="text background color in hex with alpha (default: #00000080)")
+    i.add_argument(
+        "--text-bg-color", default="#00000080", help="text background color in hex with alpha (default: #00000080)"
+    )
     i.add_argument("--text-font-size", type=int, default=48, help="text font size in pixels (default: 48)")
     i.add_argument("--text-padding", type=int, default=20, help="padding around text in pixels (default: 20)")
+    i.add_argument("--n", type=int, default=1, choices=[1, 2, 3, 4], help="best-of-n variants (default 1 = off)")
     i.set_defaults(func=cmd_image)
 
     e = sub.add_parser("edit", help="edit images with a text instruction")
@@ -199,6 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--steps", type=int, default=4)
     e.add_argument("--seed", type=int)
     e.add_argument("--out")
+    e.add_argument("--n", type=int, default=1, choices=[1, 2, 3, 4], help="best-of-n variants (default 1 = off)")
     e.set_defaults(func=cmd_edit)
 
     s = sub.add_parser("svg", help="generate an SVG")
@@ -215,8 +304,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     v = sub.add_parser("video", help="generate a short video (slow: minutes)")
     v.add_argument("prompt")
-    v.add_argument("--preset", default="short-480p",
-                   choices=["short-480p", "tiny-480p", "long-480p", "square-480p", "portrait"])
+    v.add_argument(
+        "--preset", default="short-480p", choices=["short-480p", "tiny-480p", "long-480p", "square-480p", "portrait"]
+    )
     v.add_argument("--frames", type=int)
     v.add_argument("--steps", type=int)
     v.add_argument("--fps", type=int)

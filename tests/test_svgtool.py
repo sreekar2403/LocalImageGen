@@ -3,7 +3,9 @@ import pytest
 from app import svgtool
 from app.svgtool import SvgError
 
-GOOD = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="tomato"/></svg>'
+GOOD = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="tomato"/></svg>'
+)
 
 
 def test_extract_from_markdown_fence():
@@ -68,7 +70,9 @@ def test_xxe_entity_is_refused():
 
 
 def test_missing_viewbox_is_synthesized():
-    clean, notes = svgtool.sanitize('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="10" height="10"/></svg>')
+    clean, notes = svgtool.sanitize(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="10" height="10"/></svg>'
+    )
     assert "viewBox" in clean
     assert any("viewBox" in n for n in notes)
 

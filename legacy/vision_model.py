@@ -1,3 +1,4 @@
+# LEGACY ARCHIVE -- historical script, unsupported. See legacy/README.md.
 import os
 import gc
 import torch

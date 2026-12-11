@@ -62,13 +62,23 @@ def encode_video(
         codec_args = ["-c:v", "libx264", "-preset", "slow", "-crf", str(crf)]
 
     cmd = [
-        ffmpeg_binary(), "-y",
-        "-f", "rawvideo", "-pix_fmt", "rgb24",
-        "-s", f"{width}x{height}", "-r", str(fps),
-        "-i", "-",
+        ffmpeg_binary(),
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(fps),
+        "-i",
+        "-",
         *codec_args,
-        "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
         str(out_path),
     ]
 
@@ -113,10 +123,20 @@ def probe(path: Path) -> dict[str, str]:
     if not binary:
         return {}
     proc = subprocess.run(
-        [binary, "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=width,height,nb_frames,r_frame_rate,duration",
-         "-of", "default=noprint_wrappers=1", str(path)],
-        capture_output=True, text=True,
+        [
+            binary,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,nb_frames,r_frame_rate,duration",
+            "-of",
+            "default=noprint_wrappers=1",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
     )
     out: dict[str, str] = {}
     for line in proc.stdout.splitlines():

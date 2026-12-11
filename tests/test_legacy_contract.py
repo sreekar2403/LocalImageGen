@@ -13,13 +13,27 @@ FIXTURE = Path(__file__).parent / "fixtures" / "legacy_generate.json"
 
 # Exactly the fields the pre-refactor GenerateResponse returned.
 FROZEN_RESPONSE_FIELDS = {
-    "image_path", "model", "width", "height", "steps",
-    "guidance_scale", "seed", "quantization", "generation_time_s",
+    "image_path",
+    "model",
+    "width",
+    "height",
+    "steps",
+    "guidance_scale",
+    "seed",
+    "quantization",
+    "generation_time_s",
 }
 
 FROZEN_REQUEST_FIELDS = {
-    "prompt", "platform", "width", "height", "num_inference_steps",
-    "guidance_scale", "seed", "negative_prompt", "path",
+    "prompt",
+    "platform",
+    "width",
+    "height",
+    "num_inference_steps",
+    "guidance_scale",
+    "seed",
+    "negative_prompt",
+    "path",
 }
 
 

@@ -27,3 +27,11 @@ vtracer==0.6.15
 
 # --- validation ---
 pydantic==2.13.4
+
+# --- dev (see pyproject.toml) ---
+ruff==0.17.7
+pytest==9.1.1
+
+# NOTE (2026-12): the working venv drifted to diffusers 0.41.dev0 while the pin
+# above says 0.39.0. requirements.lock.txt is the exact frozen environment;
+# reconcile (re-pin or downgrade + re-bench) before a fresh install.

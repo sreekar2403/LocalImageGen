@@ -33,30 +33,35 @@ OUT_DIR = Path.home() / "LocalImageGen" / "images" / "still_test"
 
 # (slug, prompt) -- one weak prior, one strong, one in between.
 SUBJECTS: list[tuple[str, str]] = [
-    ("abstract",
-     "dark navy blueprint grid background, a single glowing cyan feedback loop "
-     "arrow curving back into itself, amber accent nodes, flat vector "
-     "motion-graphics, crisp edges, centred composition"),
-    ("concrete",
-     "a brass and steel industrial governor mechanism on a dark workbench, "
-     "spinning flyweights, shallow depth of field, dramatic side lighting, "
-     "macro product photography, sharp focus"),
-    ("diagrammatic",
-     "isometric technical illustration of a closed-loop control system, sensor, "
-     "controller and actuator connected in a ring, muted blueprint palette, "
-     "clean line art, white background"),
+    (
+        "abstract",
+        "dark navy blueprint grid background, a single glowing cyan feedback loop "
+        "arrow curving back into itself, amber accent nodes, flat vector "
+        "motion-graphics, crisp edges, centred composition",
+    ),
+    (
+        "concrete",
+        "a brass and steel industrial governor mechanism on a dark workbench, "
+        "spinning flyweights, shallow depth of field, dramatic side lighting, "
+        "macro product photography, sharp focus",
+    ),
+    (
+        "diagrammatic",
+        "isometric technical illustration of a closed-loop control system, sensor, "
+        "controller and actuator connected in a ring, muted blueprint palette, "
+        "clean line art, white background",
+    ),
 ]
 
 
 def _progress(frac: float, msg: str) -> None:
-    print(f"    [{frac*100:5.1f}%] {msg:<28s}", end="\r", flush=True)
+    print(f"    [{frac * 100:5.1f}%] {msg:<28s}", end="\r", flush=True)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, nargs="+", default=[4, 10])
-    ap.add_argument("--seed", type=int, default=11,
-                    help="fixed so step count is the only variable")
+    ap.add_argument("--seed", type=int, default=11, help="fixed so step count is the only variable")
     ap.add_argument("--size", type=int, default=1024)
     args = ap.parse_args()
 

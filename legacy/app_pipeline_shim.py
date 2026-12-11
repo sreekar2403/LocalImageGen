@@ -1,4 +1,6 @@
-"""DEPRECATED back-compat shim.
+"""LEGACY ARCHIVE -- historical shim (was app/pipeline.py), unsupported.
+
+DEPRECATED back-compat shim.
 
 The FLUX logic moved to `app/backends/image_flux.py` and GPU arbitration to
 `app/manager.py`. This adapter keeps `get_pipeline()` working for anything that
@@ -36,15 +38,20 @@ class _PipelineAdapter:
         self._backend.load()
         return self._backend
 
-    def generate(self, prompt, width, height, steps, guidance_scale=None, seed=None,
-                 negative_prompt=None, out_path=None):
+    def generate(
+        self, prompt, width, height, steps, guidance_scale=None, seed=None, negative_prompt=None, out_path=None
+    ):
         from app.storage import resolve_output_path
 
         art = get_manager().run(
             BACKEND,
             {
-                "prompt": prompt, "width": width, "height": height, "steps": steps,
-                "seed": seed, "negative_prompt": negative_prompt,
+                "prompt": prompt,
+                "width": width,
+                "height": height,
+                "steps": steps,
+                "seed": seed,
+                "negative_prompt": negative_prompt,
                 "guidance_scale": guidance_scale,
                 "out_path": out_path or resolve_output_path(None, "image"),
             },
